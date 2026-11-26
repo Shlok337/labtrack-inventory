@@ -1,0 +1,15 @@
+{
+  "name": "labtrack-inventory",
+  "version": "1.0.0",
+  "description": "Electronics lab component inventory: stock, issue/return to students, overdue and low-stock reports. Zero npm dependencies.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node tools/seed.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "license": "MIT"
+}

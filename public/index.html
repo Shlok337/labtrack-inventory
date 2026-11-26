@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LabTrack · ECE Lab Inventory</title>
+<style>
+  :root { --bg:#f9f9f9; --card:#fff; --ink:#191919; --ink2:#666; --line:#e7e7e7; --accent:#257de0;
+          --border:rgba(11,11,11,.1); --ok:#006c10; --bad:#dc3c3d; --warn:#b26b00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0b0b0b; --card:#191919; --ink:#efefef; --ink2:#9c9c9c; --line:#303030; --accent:#338ced;
+            --border:rgba(255,255,255,.1); --ok:#53c556; --warn:#fbb315; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--border); }
+  h1 { font-size:18px; margin:0; }
+  nav button { font:inherit; background:none; border:0; color:var(--ink2); padding:8px 12px; border-radius:7px; cursor:pointer; }
+  nav button.on { background:var(--card); color:var(--ink); box-shadow:0 0 0 1px var(--border); font-weight:600; }
+  main { padding:16px 24px; max-width:1200px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+  .grow { flex:1 1 560px; min-width:0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink2); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:12px; color:var(--ink2); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td { padding:7px 8px; border-bottom:1px solid var(--line); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  input, select { font:inherit; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--ink); width:100%; }
+  label { display:block; font-size:12px; color:var(--ink2); margin:8px 0 3px; }
+  .btn { font:inherit; padding:7px 14px; border:0; border-radius:7px; background:var(--accent); color:#fff; cursor:pointer; margin-top:12px; }
+  .btn.small { padding:4px 10px; margin:0; font-size:12px; }
+  .tag { font-size:12px; font-weight:600; }
+  .tag.issued { color:var(--accent); } .tag.overdue { color:var(--bad); } .tag.returned { color:var(--ok); } .tag.low { color:var(--warn); }
+  .msg { margin-top:10px; font-size:13px; min-height:18px; }
+  .msg.err { color:var(--bad); } .msg.ok { color:var(--ok); }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:16px; }
+  .stat .v { font-size:24px; font-weight:600; } .stat .k { color:var(--ink2); font-size:12px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LabTrack</h1>
+  <nav><button data-tab="stock" class="on">Components</button><button data-tab="lend">Issue &amp; return</button><button data-tab="reports">Reports</button></nav>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+
+  <!-- Components tab -->
+  <section data-panel="stock" class="row">
+    <div class="card grow">
+      <h2>Components</h2>
+      <div class="row" style="gap:8px;margin-bottom:8px">
+        <input id="search" placeholder="Search name…" style="flex:2">
+        <select id="catFilter" style="flex:1"><option value="">All categories</option></select>
+      </div>
+      <table><thead><tr><th>Name</th><th>Category</th><th class="n">In stock</th><th class="n">Issued out</th><th class="n">Min</th><th>Location</th></tr></thead>
+      <tbody id="compRows"></tbody></table>
+      <a href="/api/export/components.csv" class="btn small" style="display:inline-block;margin-top:12px;text-decoration:none">Export CSV</a>
+    </div>
+    <form class="card" id="addForm" style="flex:0 1 280px">
+      <h2>Add component</h2>
+      <label>Name</label><input name="name" required>
+      <label>Category</label><input name="category" required list="cats">
+      <label>Quantity</label><input name="in_stock" type="number" min="0" required>
+      <label>Minimum stock (warn below)</label><input name="min_stock" type="number" min="0" value="0">
+      <label>Location</label><input name="location" placeholder="Cabinet A, drawer 2">
+      <button class="btn">Add</button><div class="msg" id="addMsg"></div>
+    </form>
+  </section>
+
+  <!-- Lending tab -->
+  <section data-panel="lend" class="row" hidden>
+    <form class="card" id="issueForm" style="flex:0 1 280px">
+      <h2>Issue to student</h2>
+      <label>Component</label><select name="component_id" id="compSelect"></select>
+      <label>Student name</label><input name="student_name" required>
+      <label>USN</label><input name="usn" placeholder="4VV22EC001" required>
+      <label>Quantity</label><input name="qty" type="number" min="1" value="1">
+      <label>Days</label><input name="days" type="number" min="1" value="7">
+      <button class="btn">Issue</button><div class="msg" id="issueMsg"></div>
+    </form>
+    <div class="card grow">
+      <h2>Currently issued</h2>
+      <table><thead><tr><th>Student</th><th>USN</th><th>Component</th><th class="n">Qty</th><th>Due</th><th>Status</th><th></th></tr></thead>
+      <tbody id="issueRows"></tbody></table>
+    </div>
+  </section>
+
+  <!-- Reports tab -->
+  <section data-panel="reports" class="row" hidden>
+    <div class="card grow"><h2>Low stock (below minimum)</h2>
+      <table><thead><tr><th>Name</th><th class="n">In stock</th><th class="n">Minimum</th><th class="n">Order at least</th></tr></thead><tbody id="lowRows"></tbody></table></div>
+    <div class="card grow"><h2>Overdue returns</h2>
+      <table><thead><tr><th>Student</th><th>USN</th><th>Component</th><th>Was due</th></tr></thead><tbody id="overRows"></tbody></table></div>
+  </section>
+  <datalist id="cats"></datalist>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const api = async (method, path, body) => {
+  const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = r.status === 204 ? null : await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+};
+const formJson = (form) => Object.fromEntries([...new FormData(form)].map(([k, v]) =>
+  [k, ['in_stock', 'min_stock', 'qty', 'days', 'component_id'].includes(k) ? Number(v) : v]));
+const show = (el, text, ok) => { el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); };
+
+document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
+}));
+
+async function load() {
+  const all = await api('GET', '/api/components');
+  const comps = await api('GET', `/api/components?search=${encodeURIComponent($('search').value)}&category=${encodeURIComponent($('catFilter').value)}`);
+  const issues = await api('GET', '/api/issues?status=open');
+  const low = await api('GET', '/api/reports/low-stock');
+  const overdue = issues.filter((i) => i.status === 'overdue');
+
+  $('stats').innerHTML = [['Component types', all.length], ['Pieces on shelves', all.reduce((s, c) => s + c.in_stock, 0)],
+    ['Currently issued', issues.length], ['Overdue', overdue.length]]
+    .map(([k, v]) => `<div class="card stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+  const cats = [...new Set(all.map((c) => c.category))].sort();
+  const cur = $('catFilter').value;
+  $('catFilter').innerHTML = '<option value="">All categories</option>' + cats.map((c) => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  $('cats').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
+
+  $('compRows').innerHTML = comps.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.category)}</td>
+    <td class="n">${c.in_stock}${c.in_stock < c.min_stock ? ' <span class="tag low">▼ low</span>' : ''}</td>
+    <td class="n">${c.issued_out}</td><td class="n">${c.min_stock}</td><td>${esc(c.location)}</td></tr>`).join('')
+    || '<tr><td colspan="6">No components. Run <code>npm run seed</code> for demo data.</td></tr>';
+
+  $('compSelect').innerHTML = all.map((c) => `<option value="${c.id}">${esc(c.name)} (${c.in_stock} left)</option>`).join('');
+
+  $('issueRows').innerHTML = issues.map((i) => `<tr><td>${esc(i.student_name)}</td><td>${esc(i.usn)}</td><td>${esc(i.component)}</td>
+    <td class="n">${i.qty}</td><td>${i.due_on}</td><td><span class="tag ${i.status}">${i.status === 'overdue' ? '● overdue' : 'issued'}</span></td>
+    <td><button class="btn small" data-ret="${i.id}">Return</button></td></tr>`).join('') || '<tr><td colspan="7">Nothing issued.</td></tr>';
+  document.querySelectorAll('[data-ret]').forEach((b) => (b.onclick = async () => { await api('POST', `/api/issues/${b.dataset.ret}/return`); load(); }));
+
+  $('lowRows').innerHTML = low.map((c) => `<tr><td>${esc(c.name)}</td><td class="n">${c.in_stock}</td><td class="n">${c.min_stock}</td>
+    <td class="n">${c.min_stock - c.in_stock}</td></tr>`).join('') || '<tr><td colspan="4">All good.</td></tr>';
+  $('overRows').innerHTML = overdue.map((i) => `<tr><td>${esc(i.student_name)}</td><td>${esc(i.usn)}</td><td>${esc(i.component)}</td>
+    <td><span class="tag overdue">${i.due_on}</span></td></tr>`).join('') || '<tr><td colspan="4">No overdue items.</td></tr>';
+}
+
+$('addForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api('POST', '/api/components', formJson(e.target)); show($('addMsg'), 'Added.', true); e.target.reset(); load(); }
+  catch (err) { show($('addMsg'), err.message, false); }
+};
+$('issueForm').onsubmit = async (e) => {
+  e.preventDefault();
+  try { const i = await api('POST', '/api/issues', formJson(e.target)); show($('issueMsg'), `Issued. Due back on ${i.due_on}.`, true); load(); }
+  catch (err) { show($('issueMsg'), err.message, false); }
+};
+$('search').oninput = load;
+$('catFilter').onchange = load;
+load();
+</script>
+</body>
+</html>
